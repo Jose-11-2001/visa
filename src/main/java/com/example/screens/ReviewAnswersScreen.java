@@ -20,6 +20,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
+import javafx.stage.FileChooser;
 
 import java.io.File;
 import java.util.HashMap;
@@ -32,6 +33,7 @@ public class ReviewAnswersScreen {
     private final Map<Integer, TextField> commentFields = new HashMap<>();
     private List<Question> currentQuestions = List.of();
     private String currentStudent = "";
+    private String currentExamTitle = "Exam";
 
     public Parent build() {
         Label title = new Label("Review Student Answers");
@@ -62,6 +64,7 @@ public class ReviewAnswersScreen {
             content.getChildren().clear();
             currentQuestions = s.questions;
             currentStudent = s.studentName;
+            currentExamTitle = s.examTitle; // <-- real exam title
 
             studentLabel.setText("Student: " + s.studentName
                     + " | Exam: " + s.examTitle);
@@ -120,9 +123,24 @@ public class ReviewAnswersScreen {
 
     private void exportMarked() {
         if (currentQuestions.isEmpty()) {
-            System.out.println("No submission selected.");
+            new Alert(Alert.AlertType.WARNING, "No submission selected.").showAndWait();
             return;
         }
+
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Save Marked PDF");
+        String safeName = currentStudent.replaceAll("[^a-zA-Z0-9_-]", "_");
+        fc.setInitialFileName("marked_" + safeName + ".pdf");
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("PDF Files", "*.pdf"));
+
+        File docs = new File(System.getProperty("user.home"), "Documents");
+        if (docs.exists())
+            fc.setInitialDirectory(docs);
+
+        File out = fc.showSaveDialog(null);
+        if (out == null)
+            return;
+
         try {
             Map<Integer, String> marks = new HashMap<>();
             Map<Integer, String> comments = new HashMap<>();
@@ -136,28 +154,18 @@ public class ReviewAnswersScreen {
                     comments.put(q.getNumber(), c.getText());
             }
 
-            String safeName = currentStudent.replaceAll("[^a-zA-Z0-9_-]", "_");
-            File out = new File("D:/Projects/visa/marked_" + safeName + ".pdf");
-
             PdfWriterService writer = new PdfWriterService();
-            writer.writeMarkedPdf(currentStudent, "Exam",
+            writer.writeMarkedPdf(currentStudent, currentExamTitle,
                     currentQuestions, marks, comments, out);
 
-            System.out.println("Saved: " + out.getAbsolutePath());
-
-            Alert alert = new Alert(Alert.AlertType.INFORMATION);
-            alert.setTitle("Export Complete");
-            alert.setHeaderText("Marked PDF saved");
-            alert.setContentText(out.getAbsolutePath());
-            alert.showAndWait();
+            TtsService.speak("Marked PDF saved.");
+            new Alert(Alert.AlertType.INFORMATION,
+                    "Saved to:\n" + out.getAbsolutePath()).showAndWait();
 
         } catch (Exception ex) {
             ex.printStackTrace();
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-            alert.setTitle("Export Failed");
-            alert.setHeaderText("Could not write the PDF");
-            alert.setContentText(ex.getMessage());
-            alert.showAndWait();
+            new Alert(Alert.AlertType.ERROR,
+                    "Export failed: " + ex.getMessage()).showAndWait();
         }
     }
 }
