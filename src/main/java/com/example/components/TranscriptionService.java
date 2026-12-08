@@ -6,10 +6,6 @@ import org.vosk.Recognizer;
 import javax.sound.sampled.AudioFormat;
 import java.io.IOException;
 
-/**
- * Transcribes PCM audio using Vosk. Accepts any input format
- * and converts to 16 kHz mono internally.
- */
 public class TranscriptionService {
 
     private final Model model;
@@ -18,23 +14,34 @@ public class TranscriptionService {
         this.model = new Model(modelPath);
     }
 
-    /**
-     * Transcribe audio from any format. Handles:
-     * - sample rate conversion (any rate → 16 kHz)
-     * - channel conversion (stereo → mono)
-     * - bit depth conversion (8/24/32-bit → 16-bit)
-     */
     public String transcribe(byte[] pcmAudio, AudioFormat format)
             throws IOException {
         byte[] audio16k = toVoskFormat(pcmAudio, format);
+        StringBuilder fullText = new StringBuilder();
 
         try (Recognizer recognizer = new Recognizer(model, 16000)) {
-            recognizer.acceptWaveForm(audio16k, audio16k.length);
-            return extractText(recognizer.getFinalResult());
+            recognizer.setWords(true);
+
+            int chunk = 16000 * 2 / 2; // ~0.5 s
+            for (int off = 0; off < audio16k.length; off += chunk) {
+                int len = Math.min(chunk, audio16k.length - off);
+                if (recognizer.acceptWaveForm(audio16k, off, len)) {
+                    String partial = extractText(recognizer.getResult());
+                    if (!partial.isBlank())
+                        fullText.append(partial).append(' ');
+                }
+            }
+
+            // Flush: append 1 s of silence so the final word finalizes
+            byte[] silence = new byte[16000 * 2];
+            recognizer.acceptWaveForm(silence, silence.length);
+            String last = extractText(recognizer.getFinalResult());
+            if (!last.isBlank())
+                fullText.append(last);
         }
+        return fullText.toString().trim();
     }
 
-    /** Backwards-compatible overload. */
     public String transcribe(byte[] pcmAudio, float sampleRate, int channels)
             throws IOException {
         AudioFormat fmt = new AudioFormat(
@@ -43,13 +50,11 @@ public class TranscriptionService {
         return transcribe(pcmAudio, fmt);
     }
 
-    /** Converts any PCM format into 16 kHz mono signed 16-bit little-endian. */
     private byte[] toVoskFormat(byte[] input, AudioFormat fmt) {
         int bytesPerSample = fmt.getSampleSizeInBits() / 8;
         int channels = fmt.getChannels();
         float fromRate = fmt.getSampleRate();
 
-        // Decode input to float samples in [-1, 1], averaged to mono
         int sampleCount = input.length / (bytesPerSample * channels);
         float[] mono = new float[sampleCount];
 
@@ -62,7 +67,6 @@ public class TranscriptionService {
             mono[i] = sum / channels;
         }
 
-        // Resample to 16 kHz using linear interpolation
         float toRate = 16000f;
         int outSamples = (int) (sampleCount * toRate / fromRate);
         byte[] output = new byte[outSamples * 2];
@@ -75,7 +79,6 @@ public class TranscriptionService {
 
             float s = mono[i0] * (1 - frac) + mono[i1] * frac;
 
-            // Encode as signed 16-bit little-endian
             short s16 = (short) Math.max(-32768, Math.min(32767, s * 32767));
             output[i * 2] = (byte) (s16 & 0xFF);
             output[i * 2 + 1] = (byte) ((s16 >> 8) & 0xFF);
@@ -84,7 +87,6 @@ public class TranscriptionService {
         return output;
     }
 
-    /** Decodes one sample from any supported bit depth into [-1, 1]. */
     private float decodeSample(byte[] data, int offset, AudioFormat fmt) {
         int bits = fmt.getSampleSizeInBits();
         boolean signed = fmt.getEncoding() == AudioFormat.Encoding.PCM_SIGNED;
@@ -122,7 +124,7 @@ public class TranscriptionService {
                 }
                 int v = (b0 << 16) | (b1 << 8) | b2;
                 if ((v & 0x800000) != 0)
-                    v |= 0xFF000000; // sign extend
+                    v |= 0xFF000000;
                 return v / 8388608f;
             }
             case 32: {
