@@ -13,9 +13,23 @@ import java.util.Map;
 
 public class PdfWriterService {
 
-    /* ---------------------------------------------------------------- */
-    /* Student answer sheet (no marks) */
-    /* ---------------------------------------------------------------- */
+    /** Strips characters the PDF standard fonts cannot render. */
+    private String safe(String s) {
+        if (s == null)
+            return "";
+        s = s.replace('\u2018', '\'').replace('\u2019', '\'')
+                .replace('\u201C', '"').replace('\u201D', '"')
+                .replace('\u2013', '-').replace('\u2014', '-')
+                .replace('\u2026', '.');
+        StringBuilder sb = new StringBuilder(s.length());
+        for (char c : s.toCharArray()) {
+            if (c < 128 || c <= 0xFF)
+                sb.append(c);
+            else
+                sb.append('?');
+        }
+        return sb.toString();
+    }
 
     public void writeAnswersPdf(List<Question> questions, File output)
             throws Exception {
@@ -44,7 +58,7 @@ public class PdfWriterService {
                 cs.setFont(PDType1Font.HELVETICA_BOLD, 12);
                 cs.beginText();
                 cs.newLineAtOffset(50, y);
-                cs.showText("Q" + q.getNumber() + ": " + truncate(q.getText(), 80));
+                cs.showText(safe("Q" + q.getNumber() + ": " + truncate(q.getText(), 80)));
                 cs.endText();
                 y -= 20;
 
@@ -64,10 +78,6 @@ public class PdfWriterService {
         }
     }
 
-    /* ---------------------------------------------------------------- */
-    /* Teacher's marked sheet */
-    /* ---------------------------------------------------------------- */
-
     public void writeMarkedPdf(String studentName,
             String examTitle,
             List<Question> questions,
@@ -77,7 +87,6 @@ public class PdfWriterService {
 
         try (PDDocument doc = new PDDocument()) {
 
-            // ---------- Cover page ----------
             PDPage cover = new PDPage();
             doc.addPage(cover);
 
@@ -91,12 +100,12 @@ public class PdfWriterService {
             cs.setFont(PDType1Font.HELVETICA, 16);
             cs.beginText();
             cs.newLineAtOffset(60, 640);
-            cs.showText("Student: " + studentName);
+            cs.showText(safe("Student: " + studentName));
             cs.endText();
 
             cs.beginText();
             cs.newLineAtOffset(60, 610);
-            cs.showText("Exam: " + examTitle);
+            cs.showText(safe("Exam: " + examTitle));
             cs.endText();
 
             cs.beginText();
@@ -106,7 +115,6 @@ public class PdfWriterService {
 
             cs.close();
 
-            // ---------- One page per question ----------
             for (Question q : questions) {
                 PDPage page = new PDPage();
                 doc.addPage(page);
@@ -152,7 +160,7 @@ public class PdfWriterService {
                 cs.setFont(PDType1Font.HELVETICA_BOLD, 13);
                 cs.beginText();
                 cs.newLineAtOffset(50, y);
-                cs.showText("Marks: " + mark + " / " + q.getMaxMarks());
+                cs.showText(safe("Marks: " + mark + " / " + q.getMaxMarks()));
                 cs.endText();
                 y -= 25;
 
@@ -182,15 +190,13 @@ public class PdfWriterService {
         }
     }
 
-    /* ---------------------------------------------------------------- */
-    /* Helpers */
-    /* ---------------------------------------------------------------- */
-
     private String truncate(String s, int n) {
+        s = safe(s);
         return s.length() > n ? s.substring(0, n) + "..." : s;
     }
 
     private List<String> wrap(String text, int width) {
+        text = safe(text);
         List<String> lines = new ArrayList<>();
         if (text == null || text.isEmpty()) {
             lines.add("(no answer)");
