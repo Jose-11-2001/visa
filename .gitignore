@@ -1,0 +1,11 @@
+target/
+jpackage-input/
+javafx-libs/
+models/
+custom-jre/
+dist/
+*.exe
+VISExamApp/
+*.log
+VISExamApp/
+*.log
