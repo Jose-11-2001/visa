@@ -22,10 +22,15 @@ public class TranscriptionService {
         try (Recognizer recognizer = new Recognizer(model, 16000)) {
             recognizer.setWords(true);
 
-            int chunk = 16000 * 2 / 2; // ~0.5 s
+            int chunk = 16000 * 2 / 2; // ~0.5 s of 16-bit mono
             for (int off = 0; off < audio16k.length; off += chunk) {
                 int len = Math.min(chunk, audio16k.length - off);
-                if (recognizer.acceptWaveForm(audio16k, off, len)) {
+
+                // Vosk 0.3.x has no (byte[], offset, len) overload — slice it
+                byte[] slice = new byte[len];
+                System.arraycopy(audio16k, off, slice, 0, len);
+
+                if (recognizer.acceptWaveForm(slice, len)) {
                     String partial = extractText(recognizer.getResult());
                     if (!partial.isBlank())
                         fullText.append(partial).append(' ');
